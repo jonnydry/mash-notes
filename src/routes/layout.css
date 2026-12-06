@@ -1741,7 +1741,6 @@ body:has(.mash-board-surface.is-gesture) .mash-board-chip {
 	position: absolute;
 	left: calc(100% + 10px);
 	top: 50%;
-	translate: 0 -50%;
 	padding: 4px 8px;
 	border-radius: 8px;
 	font-size: var(--mash-type-caption);
@@ -1754,7 +1753,7 @@ body:has(.mash-board-surface.is-gesture) .mash-board-chip {
 	box-shadow: 0 6px 16px color-mix(in srgb, var(--mash-bg) 55%, transparent);
 	opacity: 0;
 	pointer-events: none;
-	transform: translateX(-4px);
+	transform: translate(-4px, -50%);
 	transform-origin: left center;
 	transition:
 		opacity 120ms ease,
@@ -1762,12 +1761,12 @@ body:has(.mash-board-surface.is-gesture) .mash-board-chip {
 }
 .mash-side-dock-item.is-hot .mash-side-dock-label {
 	opacity: 1;
-	transform: translateX(0);
+	transform: translate(0, -50%);
 	transition-delay: 220ms;
 }
 .mash-side-dock-item:focus-visible .mash-side-dock-label {
 	opacity: 1;
-	transform: translateX(0);
+	transform: translate(0, -50%);
 	transition-delay: 0ms;
 }
 .mash-dock-more,
@@ -3100,7 +3099,7 @@ body:has(.mash-board-surface.is-gesture) .mash-board-chip {
 		top: auto;
 		bottom: max(0.75rem, env(safe-area-inset-bottom));
 		left: 50%;
-		transform: translateX(-50%);
+		translate: -50% 0 !important;
 		padding: 0;
 		z-index: 40;
 	}
@@ -3193,7 +3192,7 @@ body:has(.mash-board-surface.is-gesture) .mash-board-chip {
 		bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
 		left: 0.75rem;
 		right: 0.75rem;
-		transform: none;
+		translate: none !important;
 		width: auto;
 		z-index: 35;
 	}
@@ -3209,7 +3208,6 @@ body:has(.mash-board-surface.is-gesture) .mash-board-chip {
 		left: 0.75rem !important;
 		right: 0.75rem !important;
 		width: auto !important;
-		/* Cancels Tailwind v4 `translate`, which `transform` does not. Do not pair with `transform: none` — Lightning CSS folds the two and drops this. */
 		translate: none !important;
 		max-width: none;
 		z-index: 36;

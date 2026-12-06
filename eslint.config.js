@@ -93,6 +93,25 @@ export default defineConfig(
 	},
 	{
 		files: ['src/**/*.{ts,js,svelte}'],
+		ignores: ['src/lib/canvas-layout-queue.ts', 'src/lib/db.ts', '**/*.spec.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							regex: '(?:^|/)db(?:\\.js)?$',
+							importNames: ['updateCanvasItemPosition', 'bulkUpdateCanvasItemPositions'],
+							message:
+								'Route canvas position/size writes through createCanvasLayoutQueue() in #lib/canvas-layout-queue.js so they cannot pass an in-flight bump or restore.'
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		files: ['src/**/*.{ts,js,svelte}'],
 		ignores: ['**/*.spec.ts'],
 		plugins: { mash: mashPlugin },
 		rules: {

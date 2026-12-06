@@ -22,11 +22,10 @@ import {
 	replaceCanvasElements,
 	replaceCanvasItemSubset,
 	setOperationReverted,
-	bulkUpdateCanvasItemPositions,
 	updateCanvasBowls,
-	updateCanvasElement,
-	updateCanvasItemPosition
+	updateCanvasElement
 } from '#lib/db.js';
+import { createCanvasLayoutQueue } from '#lib/canvas-layout-queue.js';
 import type {
 	Canvas,
 	CanvasArrowElement,
@@ -200,8 +199,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 		expandedNoteId = next;
 		bumpExpandSession++;
 	}
-	/** Bump, restore, drag, organize, compact, undo, and redo writes must not pass each other. */
-	let layoutWrite: Promise<unknown> = Promise.resolve();
+	const layoutQueue = createCanvasLayoutQueue();
 	let settlingIds = $state<Set<string>>(new Set());
 	let draggingTrayId = $state<string | null>(null);
 	let touchPlaceGhost = $state<{
@@ -619,7 +617,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 				canvasItems = canvasItems.map((item) =>
 					item.id === existing.id ? { ...item, x: dropX, y: dropY } : item
 				);
-				await updateCanvasItemPosition(existing.id, { x: dropX, y: dropY });
+				await layoutQueue.updatePosition(existing.id, { x: dropX, y: dropY });
 				placed.push(existing.id);
 				continue;
 			}
@@ -660,10 +658,8 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 			patches.set(s.itemId, { x: s.x, y: s.y, w: s.w, h: s.h });
 		}
 		patchCanvasItems(patches);
-		await enqueueLayoutWrite(() =>
-			bulkUpdateCanvasItemPositions(
-				snaps.map((s) => ({ itemId: s.itemId, x: s.x, y: s.y, w: s.w, h: s.h }))
-			)
+		await layoutQueue.bulkUpdatePositions(
+			snaps.map((s) => ({ itemId: s.itemId, x: s.x, y: s.y, w: s.w, h: s.h }))
 		);
 	}
 
@@ -868,9 +864,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 			});
 			canvasUndoTick++;
 		}
-		await enqueueLayoutWrite(() =>
-			bulkUpdateCanvasItemPositions(moves.map((m) => ({ itemId: m.itemId, x: m.x, y: m.y })))
-		);
+		await layoutQueue.bulkUpdatePositions(moves.map((m) => ({ itemId: m.itemId, x: m.x, y: m.y })));
 		for (const m of moves) dirtyLayoutIds.delete(m.itemId);
 		opts.onMeaningfulActivity?.();
 	}
@@ -1290,7 +1284,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 		dirtyLayoutIds.add(itemId);
 		patchCanvasItems(new Map([[itemId, { w, h }]]));
 		pushCanvasUndo('Resize', [beforeSnap], [{ itemId, x: item.x, y: item.y, w, h }]);
-		await updateCanvasItemPosition(itemId, { x: item.x, y: item.y, w, h });
+		await layoutQueue.updatePosition(itemId, { x: item.x, y: item.y, w, h });
 		dirtyLayoutIds.delete(itemId);
 		opts.onMeaningfulActivity?.();
 		if (expandedNoteId === item.noteId) {
@@ -1305,7 +1299,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 		dirtyLayoutIds.add(itemId);
 		patchCanvasItems(new Map([[itemId, { w, h }]]));
 		try {
-			await updateCanvasItemPosition(itemId, { x: item.x, y: item.y, w, h });
+			await layoutQueue.updatePosition(itemId, { x: item.x, y: item.y, w, h });
 		} finally {
 			dirtyLayoutIds.delete(itemId);
 		}
@@ -1577,10 +1571,8 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 		setTimeout(() => {
 			settlingIds = new Set();
 		}, 320);
-		await enqueueLayoutWrite(() =>
-			bulkUpdateCanvasItemPositions(
-				[...moved.entries()].map(([id, pos]) => ({ itemId: id, x: pos.x, y: pos.y }))
-			)
+		await layoutQueue.bulkUpdatePositions(
+			[...moved.entries()].map(([id, pos]) => ({ itemId: id, x: pos.x, y: pos.y }))
 		);
 	}
 
@@ -1659,20 +1651,9 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 		setTimeout(() => {
 			settlingIds = new Set();
 		}, 320);
-		await enqueueLayoutWrite(() =>
-			bulkUpdateCanvasItemPositions(
-				[...restore.entries()].map(([itemId, pos]) => ({ itemId, x: pos.x, y: pos.y }))
-			)
+		await layoutQueue.bulkUpdatePositions(
+			[...restore.entries()].map(([itemId, pos]) => ({ itemId, x: pos.x, y: pos.y }))
 		);
-	}
-
-	function enqueueLayoutWrite(write: () => Promise<void>): Promise<void> {
-		const run = layoutWrite.then(write, write);
-		layoutWrite = run.then(
-			() => undefined,
-			() => undefined
-		);
-		return run;
 	}
 
 	async function compactSticky(noteId: string) {
@@ -1685,9 +1666,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 		const w = COLLAPSED_CARD.w;
 		const h = COLLAPSED_CARD.h;
 		patchCanvasItems(new Map([[item.id, { w, h }]]));
-		await enqueueLayoutWrite(() =>
-			updateCanvasItemPosition(item.id, { x: item.x, y: item.y, w, h })
-		);
+		await layoutQueue.updatePosition(item.id, { x: item.x, y: item.y, w, h });
 	}
 
 	function expandSticky(noteId: string, focus: 'title' | 'body' = 'body') {

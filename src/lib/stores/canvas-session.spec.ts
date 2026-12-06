@@ -506,4 +506,67 @@ describe('layout write queue', () => {
 		expect(storedRedo?.x).toBe(600);
 		expect(storedRedo?.y).toBe(48);
 	});
+
+	it('resize waits behind a held bump', async () => {
+		const { anchorNote, neighbor, session } = await setup();
+		const held = holdFirstCanvasWrite();
+		try {
+			session.expandSticky(anchorNote.id);
+			await vi.waitFor(() => {
+				expect(held.calls.some((call) => call.startsWith('hold:'))).toBe(true);
+			});
+			const resize = session.handleCanvasResizeEnd(neighbor.id, 300, 180);
+			await sleep(60);
+			const early = held.calls.filter((call) => call.startsWith('next:'));
+			held.release();
+			await resize;
+			expect(early).toEqual([]);
+			const stored = await db.canvasItems.get(neighbor.id);
+			expect({ w: stored?.w, h: stored?.h }).toEqual({ w: 300, h: 180 });
+		} finally {
+			held.restore();
+		}
+	});
+
+	it('auto-resize waits behind a held bump', async () => {
+		const { anchorNote, anchor, session } = await setup();
+		const held = holdFirstCanvasWrite();
+		try {
+			session.expandSticky(anchorNote.id);
+			await vi.waitFor(() => {
+				expect(held.calls.some((call) => call.startsWith('hold:'))).toBe(true);
+			});
+			const autoResize = session.handleCanvasAutoResize(anchor.id, 420, 440);
+			await sleep(60);
+			const early = held.calls.filter((call) => call.startsWith('next:'));
+			held.release();
+			await autoResize;
+			expect(early).toEqual([]);
+			const stored = await db.canvasItems.get(anchor.id);
+			expect({ w: stored?.w, h: stored?.h }).toEqual({ w: 420, h: 440 });
+		} finally {
+			held.restore();
+		}
+	});
+
+	it('dropping an existing note waits behind a held bump', async () => {
+		const { anchorNote, neighborNote, neighbor, session } = await setup();
+		const held = holdFirstCanvasWrite();
+		try {
+			session.expandSticky(anchorNote.id);
+			await vi.waitFor(() => {
+				expect(held.calls.some((call) => call.startsWith('hold:'))).toBe(true);
+			});
+			const drop = session.handleDropNotes([neighborNote.id], 640, 120);
+			await sleep(60);
+			const early = held.calls.filter((call) => call.startsWith('next:'));
+			held.release();
+			await drop;
+			expect(early).toEqual([]);
+			const stored = await db.canvasItems.get(neighbor.id);
+			expect({ x: stored?.x, y: stored?.y }).toEqual({ x: 640, y: 120 });
+		} finally {
+			held.restore();
+		}
+	});
 });
