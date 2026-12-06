@@ -42,5 +42,24 @@ export default defineConfig(
 		// Override or add rule settings here, such as:
 		// 'svelte/button-has-type': 'error'
 		rules: {}
+	},
+	{
+		files: ['src/**/*.{ts,js,svelte}'],
+		ignores: ['src/lib/canvas-layout-queue.ts', 'src/lib/db.ts', '**/*.spec.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							regex: '(?:^|/)db(?:\\.js)?$',
+							importNames: ['updateCanvasItemPosition', 'bulkUpdateCanvasItemPositions'],
+							message:
+								'Route canvas position/size writes through createCanvasLayoutQueue() in #lib/canvas-layout-queue.js so they cannot pass an in-flight bump or restore.'
+						}
+					]
+				}
+			]
+		}
 	}
 );
