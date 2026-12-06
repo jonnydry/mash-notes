@@ -63,6 +63,137 @@ describe('canvas session undo', () => {
 		const restored = session.canvasItems.find((item) => item.id === removedId);
 		expect(restored?.modified).toBeGreaterThan(modifiedBefore.get(removedId!)!);
 	});
+
+	it('keeps the stored created timestamp on session edges after undoing a removed link', async () => {
+		const notes = [
+			await createNote({ title: 'First', body: 'one' }),
+			await createNote({ title: 'Second', body: 'two' })
+		];
+		const notesById = new Map(notes.map((note) => [note.id, note]));
+		const canvas = await getOrCreateFolderCanvas('');
+		const first = await addNoteToCanvas(canvas.id, notes[0].id, { x: 0, y: 0 });
+		const second = await addNoteToCanvas(canvas.id, notes[1].id, { x: 300, y: 0 });
+
+		const session = createCanvasSession({
+			flashToast: () => undefined,
+			getNotes: () => notes,
+			getNotesById: () => notesById,
+			getCanvasKey: () => '',
+			getSelectionIds: () => [],
+			getSelectionSet: () => new Set(),
+			getSelectedId: () => null,
+			setSelection: () => undefined,
+			selectNote: () => undefined,
+			toggleSelection: () => undefined,
+			deleteBlankNote: async () => undefined,
+			removeNoteFromSearch: () => undefined,
+			removeNoteFromLibrary: () => undefined
+		});
+
+		await session.loadContextCanvas('');
+		expect(await session.connectFlowEdge(first.id, second.id)).toBe(true);
+		const edge = session.canvasEdges[0];
+		expect(edge).toBeTruthy();
+		const createdBefore = edge.created;
+
+		await session.disconnectFlowEdge(edge.id);
+		expect(session.canvasEdges).toHaveLength(0);
+
+		await session.undoCanvasLayout();
+		const restored = session.canvasEdges.find((candidate) => candidate.id === edge.id);
+		const stored = await db.canvasEdges.get(edge.id);
+		expect(restored?.created).toBeGreaterThan(createdBefore);
+		expect(restored?.created).toBe(stored?.created);
+	});
+
+	it('keeps the stored modified timestamp on session arrows after undoing a deleted arrow', async () => {
+		const notes = [await createNote({ title: 'Card', body: 'body' })];
+		const notesById = new Map(notes.map((note) => [note.id, note]));
+		const canvas = await getOrCreateFolderCanvas('');
+		await addNoteToCanvas(canvas.id, notes[0].id, { x: 0, y: 0 });
+
+		const session = createCanvasSession({
+			flashToast: () => undefined,
+			getNotes: () => notes,
+			getNotesById: () => notesById,
+			getCanvasKey: () => '',
+			getSelectionIds: () => [],
+			getSelectionSet: () => new Set(),
+			getSelectedId: () => null,
+			setSelection: () => undefined,
+			selectNote: () => undefined,
+			toggleSelection: () => undefined,
+			deleteBlankNote: async () => undefined,
+			removeNoteFromSearch: () => undefined,
+			removeNoteFromLibrary: () => undefined
+		});
+
+		await session.loadContextCanvas('');
+		expect(
+			await session.createCanvasArrow(
+				{ type: 'point', x: 10, y: 20 },
+				{ type: 'point', x: 110, y: 20 }
+			)
+		).toBe(true);
+		const arrow = session.canvasElements[0];
+		expect(arrow).toBeTruthy();
+		const modifiedBefore = arrow.modified;
+
+		await session.deleteCanvasArrow(arrow.id);
+		expect(session.canvasElements).toHaveLength(0);
+
+		await session.undoCanvasLayout();
+		const restored = session.canvasElements.find((candidate) => candidate.id === arrow.id);
+		const stored = await db.canvasElements.get(arrow.id);
+		expect(restored?.modified).toBeGreaterThan(modifiedBefore);
+		expect(restored?.modified).toBe(stored?.modified);
+	});
+
+	it('keeps DB-stamped modified on session cards after split and mash', async () => {
+		const source = await createNote({ title: 'Source', body: 'one\ntwo' });
+		const fragA = await createNote({ title: 'Frag A', body: 'one' });
+		const fragB = await createNote({ title: 'Frag B', body: 'two' });
+		const merged = await createNote({ title: 'Merged', body: 'one\n\ntwo' });
+		const notes = [source, fragA, fragB, merged];
+		const notesById = new Map(notes.map((note) => [note.id, note]));
+		const canvas = await getOrCreateFolderCanvas('');
+		await addNoteToCanvas(canvas.id, source.id, { x: 0, y: 0 });
+
+		const session = createCanvasSession({
+			flashToast: () => undefined,
+			getNotes: () => notes,
+			getNotesById: () => notesById,
+			getCanvasKey: () => '',
+			getSelectionIds: () => [],
+			getSelectionSet: () => new Set(),
+			getSelectedId: () => null,
+			setSelection: () => undefined,
+			selectNote: () => undefined,
+			toggleSelection: () => undefined,
+			deleteBlankNote: async () => undefined,
+			removeNoteFromSearch: () => undefined,
+			removeNoteFromLibrary: () => undefined
+		});
+
+		await session.loadContextCanvas('');
+		expect(await session.splitCanvasItem(source.id, [fragA, fragB], 'op-split')).toBe(true);
+		for (const item of session.canvasItems) {
+			const stored = await db.canvasItems.get(item.id);
+			expect(item.modified).toBeTypeOf('number');
+			expect(item.modified).toBe(stored?.modified);
+		}
+
+		const mashed = await session.mashCanvasItems([fragA.id, fragB.id], merged, 'op-mash', {
+			x: 40,
+			y: 40
+		});
+		expect(mashed?.modified).toBeTypeOf('number');
+		const storedMash = await db.canvasItems.get(mashed!.id);
+		expect(mashed?.modified).toBe(storedMash?.modified);
+		expect(session.canvasItems.find((item) => item.id === mashed!.id)?.modified).toBe(
+			storedMash?.modified
+		);
+	});
 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

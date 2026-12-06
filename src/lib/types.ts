@@ -162,6 +162,9 @@ export interface CanvasItem {
 	modified?: number;
 }
 
+/** A canvas card placement stamped with a persisted edit timestamp. */
+export type StampedCanvasItem = CanvasItem & { modified: number };
+
 export type CanvasArrowAnchor = 'auto' | 'top' | 'right' | 'bottom' | 'left';
 
 /** One end of a visual arrow, either free on the board or bound to a card. */

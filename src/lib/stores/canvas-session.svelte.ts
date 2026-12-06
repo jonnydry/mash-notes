@@ -668,8 +668,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 			canvasEdges = edges;
 			return;
 		}
-		canvasEdges = edges;
-		await replaceCanvasEdges(activeCanvas.id, edges);
+		canvasEdges = await replaceCanvasEdges(activeCanvas.id, edges);
 	}
 
 	async function applyCanvasItemReceipt(
@@ -697,12 +696,11 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 
 	async function applyElementSnapshots(elements: CanvasElement[] | undefined) {
 		if (!activeCanvas || !elements) return;
-		const desired = elements.map(cloneCanvasElement);
-		await replaceCanvasElements(activeCanvas.id, desired);
-		canvasElements = desired;
+		const restored = await replaceCanvasElements(activeCanvas.id, elements.map(cloneCanvasElement));
+		canvasElements = restored;
 		if (
 			selectedCanvasElementId &&
-			!desired.some((element) => element.id === selectedCanvasElementId)
+			!restored.some((element) => element.id === selectedCanvasElementId)
 		) {
 			selectedCanvasElementId = null;
 		}
@@ -895,9 +893,9 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 		const elementsBefore = elementSnapshot();
 		const elementsAfter = withoutCanvasElementsForItemIds(removeIds);
 		await replaceCanvasItemSubset(activeCanvas.id, result.removeItemIds, []);
-		await replaceCanvasEdges(activeCanvas.id, edgesAfter);
+		const savedEdges = await replaceCanvasEdges(activeCanvas.id, edgesAfter);
 		canvasItems = canvasItems.filter((item) => !removeIds.has(item.id));
-		canvasEdges = edgesAfter;
+		canvasEdges = savedEdges;
 		canvasElements = elementsAfter;
 		canvasUndo.push({
 			label: 'Deduplicate',
@@ -909,7 +907,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 			itemsBefore: removedItems,
 			itemsAfter: [],
 			edgesBefore,
-			edgesAfter,
+			edgesAfter: savedEdges.map((edge) => ({ ...edge })),
 			elementsBefore,
 			elementsAfter
 		});
@@ -948,8 +946,8 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 		const layoutBeforeAll = snapshotItems(canvasItems.map((item) => item.id));
 
 		try {
-			await replaceCanvasEdges(activeCanvas.id, edgesAfter);
-			canvasEdges = edgesAfter;
+			const savedEdges = await replaceCanvasEdges(activeCanvas.id, edgesAfter);
+			canvasEdges = savedEdges;
 			const movedIds = await applyFlowLayout(ordered, { recordUndo: false });
 			const moved = new Set(movedIds);
 			canvasUndo.push({
@@ -960,7 +958,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 				before: layoutBeforeAll.filter((snapshot) => moved.has(snapshot.itemId)),
 				after: snapshotItems(movedIds),
 				edgesBefore,
-				edgesAfter: edgesAfter.map((edge) => ({ ...edge }))
+				edgesAfter: savedEdges.map((edge) => ({ ...edge }))
 			});
 			canvasUndoTick++;
 			opts.onMeaningfulActivity?.();
@@ -970,8 +968,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 			};
 		} catch (error) {
 			console.error('Failed to sequence selection', error);
-			await replaceCanvasEdges(activeCanvas.id, edgesBefore);
-			canvasEdges = edgesBefore;
+			canvasEdges = await replaceCanvasEdges(activeCanvas.id, edgesBefore);
 			await applyLayoutSnapshots(layoutBeforeAll);
 			return { sequenced: 0, replacedLinks: 0 };
 		}
@@ -1005,14 +1002,14 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 		const elementsBefore = elementSnapshot();
 		const elementsAfter = withoutCanvasElementsForItemIds(new Set([sourceItem.id]));
 		try {
-			await replaceCanvasItemSubset(
+			const savedItems = await replaceCanvasItemSubset(
 				activeCanvas.id,
 				[sourceItem.id, ...itemsAfter.map((item) => item.id)],
 				itemsAfter
 			);
-			await replaceCanvasEdges(activeCanvas.id, edgesAfter);
-			canvasItems = [...canvasItems.filter((item) => item.id !== sourceItem.id), ...itemsAfter];
-			canvasEdges = edgesAfter;
+			const savedEdges = await replaceCanvasEdges(activeCanvas.id, edgesAfter);
+			canvasItems = [...canvasItems.filter((item) => item.id !== sourceItem.id), ...savedItems];
+			canvasEdges = savedEdges;
 			canvasElements = elementsAfter;
 			dismissNoteFromCanvas(activeCanvas.id, sourceNoteId);
 			const outputIds = outputNotes.map((note) => note.id);
@@ -1027,11 +1024,11 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 				before: [],
 				after: [],
 				itemsBefore,
-				itemsAfter: itemsAfter.map((item) => ({ ...item })),
+				itemsAfter: savedItems.map((item) => ({ ...item })),
 				notesBefore: [],
 				notesAfter: outputNotes.map(plainNoteSnapshot),
 				edgesBefore,
-				edgesAfter,
+				edgesAfter: savedEdges.map((edge) => ({ ...edge })),
 				elementsBefore,
 				elementsAfter,
 				selectionBefore: [sourceNoteId],
@@ -1046,19 +1043,21 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 			return true;
 		} catch (error) {
 			console.error('Failed to split canvas card', error);
-			await replaceCanvasItemSubset(
+			const restoredItems = await replaceCanvasItemSubset(
 				activeCanvas.id,
 				[sourceItem.id, ...itemsAfter.map((item) => item.id)],
 				itemsBefore
 			);
-			await replaceCanvasEdges(activeCanvas.id, edgesBefore);
-			await replaceCanvasElements(activeCanvas.id, elementsBefore);
+			const restoredEdges = await replaceCanvasEdges(activeCanvas.id, edgesBefore);
+			const restoredElements = await replaceCanvasElements(activeCanvas.id, elementsBefore);
 			canvasItems = [
-				...canvasItems.filter((item) => !itemsAfter.some((next) => next.id === item.id)),
-				sourceItem
+				...canvasItems.filter(
+					(item) => item.id !== sourceItem.id && !itemsAfter.some((next) => next.id === item.id)
+				),
+				...restoredItems
 			];
-			canvasEdges = edgesBefore;
-			canvasElements = elementsBefore;
+			canvasEdges = restoredEdges;
+			canvasElements = restoredElements;
 			return false;
 		}
 	}
@@ -1099,14 +1098,14 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 		const elementsBefore = elementSnapshot();
 		const elementsAfter = withoutCanvasElementsForItemIds(sourceItemIds);
 		try {
-			await replaceCanvasItemSubset(
+			const [savedOutput] = await replaceCanvasItemSubset(
 				activeCanvas.id,
 				[...sourceItemIds, outputItem.id],
 				[outputItem]
 			);
-			await replaceCanvasEdges(activeCanvas.id, edgesAfter);
-			canvasItems = [...canvasItems.filter((item) => !sourceItemIds.has(item.id)), outputItem];
-			canvasEdges = edgesAfter;
+			const savedEdges = await replaceCanvasEdges(activeCanvas.id, edgesAfter);
+			canvasItems = [...canvasItems.filter((item) => !sourceItemIds.has(item.id)), savedOutput];
+			canvasEdges = savedEdges;
 			canvasElements = elementsAfter;
 			for (const noteId of sourceNoteIds) dismissNoteFromCanvas(activeCanvas.id, noteId);
 			canvasUndo.push({
@@ -1120,11 +1119,11 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 				before: [],
 				after: [],
 				itemsBefore,
-				itemsAfter: [{ ...outputItem }],
+				itemsAfter: [{ ...savedOutput }],
 				notesBefore: [],
 				notesAfter: [plainNoteSnapshot(outputNote)],
 				edgesBefore,
-				edgesAfter,
+				edgesAfter: savedEdges.map((edge) => ({ ...edge })),
 				elementsBefore,
 				elementsAfter,
 				selectionBefore: sourceNoteIds,
@@ -1136,19 +1135,22 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 			await opts.onOperationChanged?.();
 			opts.setSelection([outputNote.id], outputNote.id);
 			opts.onMeaningfulActivity?.();
-			return outputItem;
+			return savedOutput;
 		} catch (error) {
 			console.error('Failed to apply Mash receipt', error);
-			await replaceCanvasItemSubset(
+			const restoredItems = await replaceCanvasItemSubset(
 				activeCanvas.id,
 				[...sourceItemIds, outputItem.id],
 				itemsBefore
 			);
-			await replaceCanvasEdges(activeCanvas.id, edgesBefore);
-			await replaceCanvasElements(activeCanvas.id, elementsBefore);
-			canvasItems = [...canvasItems.filter((item) => item.id !== outputItem.id), ...itemsBefore];
-			canvasEdges = edgesBefore;
-			canvasElements = elementsBefore;
+			const restoredEdges = await replaceCanvasEdges(activeCanvas.id, edgesBefore);
+			const restoredElements = await replaceCanvasElements(activeCanvas.id, elementsBefore);
+			canvasItems = [
+				...canvasItems.filter((item) => item.id !== outputItem.id && !sourceItemIds.has(item.id)),
+				...restoredItems
+			];
+			canvasEdges = restoredEdges;
+			canvasElements = restoredElements;
 			applyDismissalReceipt(dismissedBefore, sourceNoteIds, 'before');
 			return null;
 		}
@@ -1193,11 +1195,15 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 		const elementsAfter = withoutCanvasElementsForItemIds(new Set([mashItem.id]));
 		try {
 			await opts.applyNoteReceipt([mashNote], [], 'after');
-			await replaceCanvasItemSubset(activeCanvas.id, affectedIds, sourceItems);
-			await replaceCanvasEdges(activeCanvas.id, edgesAfter);
+			const savedSourceItems = await replaceCanvasItemSubset(
+				activeCanvas.id,
+				affectedIds,
+				sourceItems
+			);
+			const savedEdges = await replaceCanvasEdges(activeCanvas.id, edgesAfter);
 			const affected = new Set(affectedIds);
-			canvasItems = [...canvasItems.filter((item) => !affected.has(item.id)), ...sourceItems];
-			canvasEdges = edgesAfter;
+			canvasItems = [...canvasItems.filter((item) => !affected.has(item.id)), ...savedSourceItems];
+			canvasEdges = savedEdges;
 			canvasElements = elementsAfter;
 			undismissNotesFromCanvas(activeCanvas.id, sourceIds);
 			if (mashNote.operationId) await setOperationReverted(mashNote.operationId, true);
@@ -1212,11 +1218,11 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 				before: [],
 				after: [],
 				itemsBefore,
-				itemsAfter: sourceItems.map((item) => ({ ...item })),
+				itemsAfter: savedSourceItems.map((item) => ({ ...item })),
 				notesBefore: [plainNoteSnapshot(mashNote)],
 				notesAfter: [],
 				edgesBefore,
-				edgesAfter,
+				edgesAfter: savedEdges.map((edge) => ({ ...edge })),
 				elementsBefore,
 				elementsAfter,
 				selectionBefore: [mashNote.id],
@@ -1232,18 +1238,22 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 			return {
 				restored: sourceNotes.length,
 				missing: sourceIds.length - sourceNotes.length,
-				itemIds: sourceItems.map((item) => item.id)
+				itemIds: savedSourceItems.map((item) => item.id)
 			};
 		} catch (error) {
 			console.error('Failed to Unmash', error);
 			await opts.applyNoteReceipt([mashNote], [], 'before');
-			await replaceCanvasItemSubset(activeCanvas.id, affectedIds, itemsBefore);
-			await replaceCanvasEdges(activeCanvas.id, edgesBefore);
-			await replaceCanvasElements(activeCanvas.id, elementsBefore);
+			const restoredItems = await replaceCanvasItemSubset(
+				activeCanvas.id,
+				affectedIds,
+				itemsBefore
+			);
+			const restoredEdges = await replaceCanvasEdges(activeCanvas.id, edgesBefore);
+			const restoredElements = await replaceCanvasElements(activeCanvas.id, elementsBefore);
 			const affected = new Set(affectedIds);
-			canvasItems = [...canvasItems.filter((item) => !affected.has(item.id)), ...itemsBefore];
-			canvasEdges = edgesBefore;
-			canvasElements = elementsBefore;
+			canvasItems = [...canvasItems.filter((item) => !affected.has(item.id)), ...restoredItems];
+			canvasEdges = restoredEdges;
+			canvasElements = restoredElements;
 			applyDismissalReceipt(dismissedBefore, [], 'before');
 			return { restored: 0, missing: sourceIds.length, itemIds: [] };
 		}

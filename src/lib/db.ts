@@ -16,7 +16,8 @@ import type {
 	NoteBlob,
 	Operation,
 	Session,
-	SessionMode
+	SessionMode,
+	StampedCanvasItem
 } from './types';
 import { gridSlotPosition } from './canvas-geom';
 import {
@@ -722,7 +723,7 @@ export async function replaceCanvasItemSubset(
 	canvasId: string,
 	affectedIds: string[],
 	desiredItems: CanvasItem[]
-): Promise<CanvasItem[]> {
+): Promise<StampedCanvasItem[]> {
 	const desiredIds = new Set(desiredItems.map((item) => item.id));
 	const removedIds = affectedIds.filter((id) => !desiredIds.has(id));
 	const removedItems = removedIds.length > 0 ? await db.canvasItems.bulkGet(removedIds) : [];
@@ -738,7 +739,7 @@ export async function replaceCanvasItemSubset(
 	for (const item of removedItems) {
 		if (item) await rememberItem(item.canvasId, item.noteId);
 	}
-	const restoredItems: CanvasItem[] = [];
+	const restoredItems: StampedCanvasItem[] = [];
 	const now = Date.now();
 	let restoredAt = now;
 	for (const item of desiredItems) {
@@ -833,8 +834,14 @@ export async function removeCanvasEdge(id: string): Promise<void> {
 	}
 }
 
-/** Replace all edges on a canvas (used by undo/redo of link actions). */
-export async function replaceCanvasEdges(canvasId: string, edges: CanvasEdge[]): Promise<void> {
+/**
+ * Replace all edges on a canvas (used by undo/redo of link actions).
+ * Returns the persisted edges with any bumped `created` timestamps.
+ */
+export async function replaceCanvasEdges(
+	canvasId: string,
+	edges: CanvasEdge[]
+): Promise<CanvasEdge[]> {
 	const nextIds = new Set(
 		edges.filter((edge) => edge.canvasId === canvasId).map((edge) => edge.id)
 	);
@@ -860,6 +867,7 @@ export async function replaceCanvasEdges(canvasId: string, edges: CanvasEdge[]):
 		if (next.length > 0) await db.canvasEdges.bulkAdd(next);
 		await db.canvases.update(canvasId, { modified: restoredAt });
 	});
+	return next;
 }
 
 /** Delete all flow edges that touch a canvas item (as source or target). */
@@ -936,11 +944,14 @@ export async function removeCanvasElement(id: string): Promise<void> {
 	await rememberElementDeletion(element);
 }
 
-/** Replace every cosmetic element on one canvas (used by restore and undo/redo). */
+/**
+ * Replace every cosmetic element on one canvas (used by restore and undo/redo).
+ * Returns the persisted elements with any bumped `modified` timestamps.
+ */
 export async function replaceCanvasElements(
 	canvasId: string,
 	elements: CanvasElement[]
-): Promise<void> {
+): Promise<CanvasElement[]> {
 	const nextIds = new Set(
 		elements.filter((element) => element.canvasId === canvasId).map((element) => element.id)
 	);
@@ -966,6 +977,7 @@ export async function replaceCanvasElements(
 		if (next.length > 0) await db.canvasElements.bulkAdd(next);
 		await db.canvases.update(canvasId, { modified: restoredAt });
 	});
+	return next;
 }
 
 /** Delete cosmetic arrows that bind to a removed card. */
