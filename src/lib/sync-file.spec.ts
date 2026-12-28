@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import {
+	assignImportedNoteSessions,
 	buildSyncBundle,
 	parseSyncBundle,
 	mergeSyncBundle,
@@ -1190,5 +1191,26 @@ describe('desk bundle delete markers', () => {
 		expect(await db.canvasItems.where('noteId').equals(seed.noteA.id).count()).toBe(1);
 		expect(await db.canvasEdges.count()).toBe(1);
 		expect(await db.canvasElements.count()).toBe(1);
+	});
+
+	it('clones reactive Proxy-wrapped source metadata before persisting merged sync notes', async () => {
+		const localNote: Note = new Proxy(
+			note({
+				id: 'pdf-proxied',
+				title: 'PDF note',
+				tags: new Proxy(['pdf-clipping'], {}),
+				source: new Proxy({ kind: 'pdf' as const, title: 'paper.pdf', page: 2 }, {})
+			}),
+			{}
+		);
+		const plain = assignImportedNoteSessions([localNote], [localNote], [], 'session-1', 'session');
+		await expect(
+			persistMergedSync(plain, undefined, new Set(['pdf-proxied']), 'session-1')
+		).resolves.toMatchObject({ operationsUpserted: 0 });
+		expect((await db.notes.get('pdf-proxied'))?.source).toEqual({
+			kind: 'pdf',
+			title: 'paper.pdf',
+			page: 2
+		});
 	});
 });

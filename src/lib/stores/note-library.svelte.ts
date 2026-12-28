@@ -3,12 +3,15 @@
  * Note library — filter helpers + reactive selection / sticky-save store.
  */
 import {
+	clonePlainNote,
 	createNote,
-	db,
 	deleteNote,
 	getActiveNotes,
 	KEPT_COLLECTION_SESSION_ID,
+	putNote,
+	putNotes,
 	replaceNoteSubset,
+	startNoteUpdate,
 	syncNoteUpdateAsync
 } from '#lib/db.js';
 import {
@@ -225,16 +228,6 @@ export function createNoteLibrary(opts: CreateNoteLibraryOpts) {
 		)
 	);
 
-	function plainNoteSnapshot(note: Note): Note {
-		return {
-			...note,
-			tags: [...note.tags],
-			...(note.links ? { links: [...note.links] } : {}),
-			...(note.mashedFrom ? { mashedFrom: [...note.mashedFrom] } : {}),
-			...(note.source ? { source: { ...note.source } } : {})
-		};
-	}
-
 	function clearSelection() {
 		selectionIds = [];
 		bulkMenu = null;
@@ -270,7 +263,7 @@ export function createNoteLibrary(opts: CreateNoteLibraryOpts) {
 			...new Set([...(notesBefore ?? []), ...(notesAfter ?? [])].map((note) => note.id))
 		];
 		const desired = (direction === 'before' ? (notesBefore ?? []) : (notesAfter ?? [])).map(
-			plainNoteSnapshot
+			clonePlainNote
 		);
 		await replaceNoteSubset(affectedIds, desired);
 		for (const id of affectedIds) removeNoteFromSearch(id);
@@ -509,7 +502,7 @@ export function createNoteLibrary(opts: CreateNoteLibraryOpts) {
 				source: note.source
 			};
 			// Open the write before awaiting. A read-then-update can miss the hide turn.
-			const write = db.notes.update(noteId, { ...patch, modified: Date.now() });
+			const write = startNoteUpdate(noteId, patch);
 			started.push(
 				write.then(
 					() => undefined,
@@ -693,7 +686,6 @@ export function createNoteLibrary(opts: CreateNoteLibraryOpts) {
 			const sessionId = opts.getActiveSessionId?.() ?? undefined;
 			const defaultScope: NonNullable<Note['scope']> =
 				opts.getActiveSessionMode?.() === 'kept' ? 'kept' : 'session';
-			// Dexie can't structured-clone Svelte $state proxies — always put plain objects.
 			const plainNotes = assignImportedNoteSessions(
 				mergedNotes,
 				notes,
@@ -901,13 +893,8 @@ export function createNoteLibrary(opts: CreateNoteLibraryOpts) {
 			return false;
 		}
 
-		const plain: Note = {
-			...updated,
-			tags: [...updated.tags],
-			...(updated.links ? { links: [...updated.links] } : {}),
-			...(updated.mashedFrom ? { mashedFrom: [...updated.mashedFrom] } : {})
-		};
-		await db.notes.put(plain);
+		const plain = clonePlainNote(updated);
+		await putNote(plain);
 		patchNote(plain.id, plain);
 		updateNoteInSearch(plain, plain);
 		opts.flashToast(`Restored local ${field} on “${plain.title}”`);
@@ -938,17 +925,17 @@ export function createNoteLibrary(opts: CreateNoteLibraryOpts) {
 				};
 				const existing = notes.find((n) => n.id === scopedNote.id);
 				if (existing) {
-					const merged = {
+					const merged = clonePlainNote({
 						...existing,
 						...scopedNote,
 						id: existing.id,
 						modified: Math.max(existing.modified, scopedNote.modified)
-					};
-					await db.notes.put(merged);
+					});
+					await putNote(merged);
 					patchNote(existing.id, merged);
 					updateNoteInSearch(merged, merged);
 				} else {
-					await db.notes.put(scopedNote);
+					await putNote(scopedNote);
 					addNoteToSearch(scopedNote);
 					setNotes([scopedNote, ...notes]);
 					added++;
@@ -1011,7 +998,7 @@ export function createNoteLibrary(opts: CreateNoteLibraryOpts) {
 					sessionId: opts.getActiveSessionId?.() ?? note.sessionId,
 					scope: opts.getActiveSessionMode?.() === 'kept' ? ('kept' as const) : ('session' as const)
 				}));
-				await db.notes.bulkPut(chunk);
+				await putNotes(chunk);
 				for (const note of chunk) addNoteToSearch(note);
 				setNotes([...chunk, ...notes]);
 				// Yield so the UI can paint progress toasts / stay responsive.

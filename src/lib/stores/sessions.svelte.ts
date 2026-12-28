@@ -5,7 +5,8 @@ import {
 	db,
 	deleteSessionPermanently,
 	listSessionRecords,
-	promoteNotesToKept
+	promoteNotesToKept,
+	startNoteUpdate
 } from '#lib/db.js';
 import {
 	DEFAULT_SCRATCH_RETENTION_DAYS,
@@ -94,11 +95,15 @@ export function createSessionManager() {
 			await db.sessions.put(legacy);
 			const notes = await db.notes.toArray();
 			for (const note of notes) {
-				await db.notes.update(note.id, {
-					sessionId: legacy.id,
-					scope: 'kept',
-					keptAt: note.modified || now
-				});
+				await startNoteUpdate(
+					note.id,
+					{
+						sessionId: legacy.id,
+						scope: 'kept',
+						keptAt: note.modified || now
+					},
+					{ touchModified: false }
+				);
 			}
 			const canvases = await db.canvases.toArray();
 			for (const canvas of canvases) {
@@ -193,7 +198,7 @@ export function createSessionManager() {
 			for (const note of notes) {
 				// Soft-deleted rows stay tombstones — do not promote discarded trash to kept.
 				if (note.deletedAt != null) continue;
-				await db.notes.update(note.id, { scope: 'kept', keptAt: now });
+				await startNoteUpdate(note.id, { scope: 'kept', keptAt: now }, { touchModified: false });
 			}
 		});
 		replaceSession(kept);

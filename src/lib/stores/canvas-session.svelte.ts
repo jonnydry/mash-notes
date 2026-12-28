@@ -8,6 +8,7 @@ import {
 	addCanvasEdge,
 	addNoteToCanvas,
 	bulkUpdateCanvasItemColors,
+	clonePlainNote,
 	db,
 	getCanvasItems,
 	getOrCreateFolderCanvas,
@@ -71,16 +72,6 @@ import { cloneCanvasElement, canvasElementBindsItem } from '#lib/canvas-elements
 export { COLLAPSED_CARD, EXPANDED_CARD } from '#lib/canvas-card-sizing.js';
 export const BUMP_GAP = 24;
 export const NOTE_MIME = 'application/x-mash-notes';
-
-function plainNoteSnapshot(note: Note): Note {
-	return {
-		...note,
-		tags: [...note.tags],
-		...(note.links ? { links: [...note.links] } : {}),
-		...(note.mashedFrom ? { mashedFrom: [...note.mashedFrom] } : {}),
-		...(note.source ? { source: { ...note.source } } : {})
-	};
-}
 
 export type CardSize = { w: number; h: number };
 
@@ -1026,7 +1017,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 				itemsBefore,
 				itemsAfter: savedItems.map((item) => ({ ...item })),
 				notesBefore: [],
-				notesAfter: outputNotes.map(plainNoteSnapshot),
+				notesAfter: outputNotes.map(clonePlainNote),
 				edgesBefore,
 				edgesAfter: savedEdges.map((edge) => ({ ...edge })),
 				elementsBefore,
@@ -1121,7 +1112,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 				itemsBefore,
 				itemsAfter: [{ ...savedOutput }],
 				notesBefore: [],
-				notesAfter: [plainNoteSnapshot(outputNote)],
+				notesAfter: [clonePlainNote(outputNote)],
 				edgesBefore,
 				edgesAfter: savedEdges.map((edge) => ({ ...edge })),
 				elementsBefore,
@@ -1219,7 +1210,7 @@ export function createCanvasSession(opts: CreateCanvasSessionOpts) {
 				after: [],
 				itemsBefore,
 				itemsAfter: savedSourceItems.map((item) => ({ ...item })),
-				notesBefore: [plainNoteSnapshot(mashNote)],
+				notesBefore: [clonePlainNote(mashNote)],
 				notesAfter: [],
 				edgesBefore,
 				edgesAfter: savedEdges.map((edge) => ({ ...edge })),
