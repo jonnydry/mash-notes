@@ -14,7 +14,7 @@ import type {
 	Operation,
 	Session
 } from './types';
-import { clonePlainNote, db, KEPT_COLLECTION_SESSION_ID } from './db';
+import { clearCanvasChildren, clonePlainNote, db, KEPT_COLLECTION_SESSION_ID } from './db';
 import { FILE_FORMAT_LIMITS } from './file-intake';
 import { exportAllDismissed, importDismissedMap, type DismissedByCanvas } from './canvas-dismiss';
 import { bytesToDataUrl, extractBlobIdsFromNotes, getNoteBlobsByIds } from './note-blobs';
@@ -692,15 +692,14 @@ export async function applyWorkspaceRestore(
 			db.canvasEdges,
 			db.canvasElements,
 			db.operations,
-			db.noteBlobs
+			db.noteBlobs,
+			db.deskDeletions
 		],
 		async () => {
 			if (sessionsToPut.length > 0) await db.sessions.bulkPut(sessionsToPut.map(cloneSession));
 			if (mergedNotes.length > 0) await db.notes.bulkPut(mergedNotes.map(clonePlainNote));
 			for (const canvasId of winningCanvasIds) {
-				await db.canvasEdges.where('canvasId').equals(canvasId).delete();
-				await db.canvasElements.where('canvasId').equals(canvasId).delete();
-				await db.canvasItems.where('canvasId').equals(canvasId).delete();
+				await clearCanvasChildren(canvasId);
 			}
 			if (canvasesToPut.length > 0) await db.canvases.bulkPut(canvasesToPut.map(cloneCanvas));
 			if (itemsToPut.length > 0)

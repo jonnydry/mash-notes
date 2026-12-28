@@ -323,4 +323,29 @@ describe('workspace backup', () => {
 		);
 		expect((await db.notes.get('note-a'))?.body).toBe('Remote body');
 	});
+
+	it('clears stale deskDeletions when restoring a newer backup over an existing canvas', async () => {
+		await db.sessions.put(sessionA);
+		await db.canvases.put({
+			id: 'canvas-a',
+			sessionId: 'session-a',
+			folder: '',
+			title: 'Main',
+			created: 10,
+			modified: 15
+		});
+		await db.deskDeletions.put({
+			id: 'item:canvas-a:note-a',
+			kind: 'item',
+			canvasId: 'canvas-a',
+			noteId: 'note-a',
+			deletedAt: 18
+		});
+
+		const backup = await buildWorkspaceBackup('0.3.0-test', fixtureSnapshot());
+		await applyWorkspaceRestore(backup);
+
+		expect(await db.canvasItems.where('canvasId').equals('canvas-a').count()).toBe(1);
+		expect(await db.deskDeletions.where('canvasId').equals('canvas-a').count()).toBe(0);
+	});
 });

@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { createNote, db, deleteNote, listOperationRecords } from '#lib/db.js';
+	import {
+		createNote,
+		db,
+		deleteCanvasPermanently,
+		deleteNote,
+		listOperationRecords
+	} from '#lib/db.js';
 	import {
 		addNoteToSearch,
 		rebuildSearchIndex,
@@ -555,10 +561,7 @@
 				? await db.canvases.where('[sessionId+folder]').equals([sessionId, folder]).first()
 				: await db.canvases.where('folder').equals(folder).first();
 			if (folderCanvas) {
-				await db.canvasItems.where('canvasId').equals(folderCanvas.id).delete();
-				await db.canvasEdges.where('canvasId').equals(folderCanvas.id).delete();
-				await db.canvasElements.where('canvasId').equals(folderCanvas.id).delete();
-				await db.canvases.delete(folderCanvas.id);
+				await deleteCanvasPermanently(folderCanvas.id);
 				clearCanvasViewport(folderCanvas.id);
 				clearDismissedForCanvas(folderCanvas.id);
 				if (canvas.activeCanvas?.id === folderCanvas.id) {

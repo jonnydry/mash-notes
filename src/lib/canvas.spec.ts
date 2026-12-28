@@ -14,7 +14,10 @@ import {
 	createNote,
 	getOrCreateFolderCanvas,
 	getCanvasItems,
+	addCanvasEdge,
+	addCanvasElement,
 	addNoteToCanvas,
+	deleteCanvasPermanently,
 	updateCanvasBowls,
 	updateCanvasItemPosition,
 	removeCanvasItem,
@@ -25,8 +28,10 @@ describe('Canvas DB', () => {
 	beforeEach(async () => {
 		await db.notes.clear();
 		await db.canvases.clear();
+		await db.canvasEdges.clear();
 		await db.canvasElements.clear();
 		await db.canvasItems.clear();
+		await db.deskDeletions.clear();
 	});
 
 	it('creates one canvas per folder and reuses it', async () => {
@@ -95,5 +100,63 @@ describe('Canvas DB', () => {
 		await addNoteToCanvas(canvas.id, note.id);
 		await deleteNote(note.id);
 		expect(await getCanvasItems(canvas.id)).toHaveLength(0);
+	});
+
+	it('deleteCanvasPermanently wipes every canvasId-indexed Dexie table without touching other canvases', async () => {
+		const canvasScopedTables = db.tables
+			.filter((table) => table.schema.indexes.some((index) => index.keyPath === 'canvasId'))
+			.map((table) => table.name)
+			.sort();
+		expect(canvasScopedTables).toEqual([
+			'canvasEdges',
+			'canvasElements',
+			'canvasItems',
+			'deskDeletions'
+		]);
+
+		const target = await getOrCreateFolderCanvas('DeleteMe');
+		const other = await getOrCreateFolderCanvas('KeepMe');
+		const a = await createNote({ title: 'A', folder: 'DeleteMe' });
+		const b = await createNote({ title: 'B', folder: 'DeleteMe' });
+		const c = await createNote({ title: 'C', folder: 'KeepMe' });
+		const itemA = await addNoteToCanvas(target.id, a.id);
+		const itemB = await addNoteToCanvas(target.id, b.id);
+		await addNoteToCanvas(other.id, c.id);
+		await addCanvasEdge(target.id, itemA.id, itemB.id);
+		await addCanvasElement({
+			id: 'arrow-target',
+			canvasId: target.id,
+			version: 1,
+			kind: 'arrow',
+			start: { type: 'item', itemId: itemA.id, anchor: 'right' },
+			end: { type: 'point', x: 300, y: 100 },
+			zIndex: 1,
+			created: 1,
+			modified: 1
+		});
+		await db.deskDeletions.put({
+			id: `item:${target.id}:gone`,
+			kind: 'item',
+			canvasId: target.id,
+			noteId: 'gone',
+			deletedAt: 10
+		});
+		await db.deskDeletions.put({
+			id: `item:${other.id}:keep`,
+			kind: 'item',
+			canvasId: other.id,
+			noteId: 'keep',
+			deletedAt: 10
+		});
+
+		await deleteCanvasPermanently(target.id);
+
+		expect(await db.canvases.get(target.id)).toBeUndefined();
+		expect(await db.canvases.get(other.id)).toBeDefined();
+		for (const tableName of canvasScopedTables) {
+			expect(await db.table(tableName).where('canvasId').equals(target.id).count()).toBe(0);
+		}
+		expect(await db.canvasItems.where('canvasId').equals(other.id).count()).toBe(1);
+		expect(await db.deskDeletions.where('canvasId').equals(other.id).count()).toBe(1);
 	});
 });

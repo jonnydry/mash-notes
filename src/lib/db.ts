@@ -428,10 +428,7 @@ export async function deleteSessionPermanently(
 			const canvases = await db.canvases.where('sessionId').equals(id).toArray();
 			const canvasIds = canvases.map((canvas) => canvas.id);
 			for (const canvasId of canvasIds) {
-				await db.canvasEdges.where('canvasId').equals(canvasId).delete();
-				await db.canvasElements.where('canvasId').equals(canvasId).delete();
-				await db.canvasItems.where('canvasId').equals(canvasId).delete();
-				await db.deskDeletions.where('canvasId').equals(canvasId).delete();
+				await clearCanvasChildren(canvasId);
 			}
 			if (canvasIds.length > 0) await db.canvases.bulkDelete(canvasIds);
 			const notes = await db.notes.where('sessionId').equals(id).toArray();
@@ -604,6 +601,24 @@ export async function getOrCreateFolderCanvas(folder: string, sessionId?: string
 			throw new Error('Failed to create folder canvas');
 		}
 	});
+}
+
+export async function clearCanvasChildren(canvasId: string): Promise<void> {
+	await db.canvasEdges.where('canvasId').equals(canvasId).delete();
+	await db.canvasElements.where('canvasId').equals(canvasId).delete();
+	await db.canvasItems.where('canvasId').equals(canvasId).delete();
+	await db.deskDeletions.where('canvasId').equals(canvasId).delete();
+}
+
+export async function deleteCanvasPermanently(canvasId: string): Promise<void> {
+	await db.transaction(
+		'rw',
+		[db.canvases, db.canvasItems, db.canvasEdges, db.canvasElements, db.deskDeletions],
+		async () => {
+			await clearCanvasChildren(canvasId);
+			await db.canvases.delete(canvasId);
+		}
+	);
 }
 
 export async function getCanvasItems(canvasId: string): Promise<CanvasItem[]> {
