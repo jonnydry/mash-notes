@@ -18,7 +18,7 @@ import type {
 import { mergeNotesLww, hasConflicts, type MergeResult, type SyncConflict } from './sync-model';
 import { SYNC_BUNDLE_MAX_CHARS } from './sync-limits';
 import { normalizeImportedNote } from './import-notes';
-import { db, newId } from './db';
+import { clonePlainNote, db, newId } from './db';
 import {
 	clearDismissedForCanvas,
 	dismissNoteFromCanvas,
@@ -876,14 +876,11 @@ export function assignImportedNoteSessions(
 			Boolean(n.keptAt) ||
 			Boolean(local?.keptAt) ||
 			Boolean(stored?.keptAt);
-		const plain: Note = {
+		const plain: Note = clonePlainNote({
 			...n,
 			scope: isKept ? 'kept' : (n.scope ?? defaultScope),
-			keptAt: isKept ? (n.keptAt ?? stored?.keptAt ?? local?.keptAt) : n.keptAt,
-			tags: [...n.tags],
-			...(n.links ? { links: [...n.links] } : {}),
-			...(n.mashedFrom ? { mashedFrom: [...n.mashedFrom] } : {})
-		};
+			keptAt: isKept ? (n.keptAt ?? stored?.keptAt ?? local?.keptAt) : n.keptAt
+		});
 		if (stored) {
 			if (stored.sessionId !== undefined) plain.sessionId = stored.sessionId;
 			else delete plain.sessionId;

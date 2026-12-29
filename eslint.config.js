@@ -18,8 +18,50 @@ const REPLACE_CANVAS_FNS = new Set([
 	'replaceCanvasElements'
 ]);
 
+const RAW_DB_NOTE_WRITE_METHODS = new Set(['put', 'bulkPut', 'add', 'bulkAdd', 'update']);
+
 const mashPlugin = {
 	rules: {
+		'no-raw-reactive-db-note-write': {
+			meta: {
+				type: 'problem',
+				docs: {
+					description:
+						'Require reactive Svelte modules to write notes through plain-cloning #lib/db.js helpers'
+				},
+				schema: []
+			},
+			create(context) {
+				return {
+					CallExpression(node) {
+						const callee = node.callee;
+						if (
+							callee.type !== 'MemberExpression' ||
+							callee.computed ||
+							callee.property.type !== 'Identifier' ||
+							!RAW_DB_NOTE_WRITE_METHODS.has(callee.property.name)
+						) {
+							return;
+						}
+						const table = callee.object;
+						if (
+							table.type !== 'MemberExpression' ||
+							table.computed ||
+							table.object.type !== 'Identifier' ||
+							table.object.name !== 'db' ||
+							table.property.type !== 'Identifier' ||
+							table.property.name !== 'notes'
+						) {
+							return;
+						}
+						context.report({
+							node,
+							message: `Do not call db.notes.${callee.property.name}() directly in reactive Svelte files — IndexedDB cannot structured-clone Svelte $state proxies. Use putNote(), putNotes(), startNoteUpdate(), or updateNote() from #lib/db.js.`
+						});
+					}
+				};
+			}
+		},
 		'no-discarded-canvas-replace': {
 			meta: {
 				type: 'problem',
@@ -116,6 +158,14 @@ export default defineConfig(
 		plugins: { mash: mashPlugin },
 		rules: {
 			'mash/no-discarded-canvas-replace': 'error'
+		}
+	},
+	{
+		files: ['src/**/*.svelte', 'src/**/*.svelte.ts', 'src/**/*.svelte.js'],
+		ignores: ['**/*.spec.ts'],
+		plugins: { mash: mashPlugin },
+		rules: {
+			'mash/no-raw-reactive-db-note-write': 'error'
 		}
 	}
 );

@@ -14,7 +14,7 @@ import type {
 	Operation,
 	Session
 } from './types';
-import { db, KEPT_COLLECTION_SESSION_ID } from './db';
+import { clonePlainNote, db, KEPT_COLLECTION_SESSION_ID } from './db';
 import { FILE_FORMAT_LIMITS } from './file-intake';
 import { exportAllDismissed, importDismissedMap, type DismissedByCanvas } from './canvas-dismiss';
 import { bytesToDataUrl, extractBlobIdsFromNotes, getNoteBlobsByIds } from './note-blobs';
@@ -125,16 +125,6 @@ function boundedId(value: unknown): string {
 
 function cloneSession(session: Session): Session {
 	return { ...session };
-}
-
-function cloneNote(note: Note): Note {
-	return {
-		...note,
-		tags: [...note.tags],
-		...(note.links ? { links: [...note.links] } : {}),
-		...(note.mashedFrom ? { mashedFrom: [...note.mashedFrom] } : {}),
-		...(note.source ? { source: { ...note.source } } : {})
-	};
 }
 
 function cloneCanvas(canvas: Canvas): Canvas {
@@ -248,7 +238,7 @@ export async function collectWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
 	const assets = await getNoteBlobsByIds(extractBlobIdsFromNotes(activeNotes));
 	return {
 		sessions: materializedSessions,
-		notes: notes.map(cloneNote),
+		notes: notes.map(clonePlainNote),
 		canvases: canvases.map(cloneCanvas),
 		canvasItems: canvasItems.map((item) => ({ ...item })),
 		canvasEdges: canvasEdges.map((edge) => ({ ...edge })),
@@ -290,7 +280,7 @@ export async function buildWorkspaceBackup(
 	snapshot?: WorkspaceSnapshot
 ): Promise<WorkspaceBackup> {
 	const source = snapshot ?? (await collectWorkspaceSnapshot());
-	const notes = source.notes.filter((note) => note.deletedAt == null).map(cloneNote);
+	const notes = source.notes.filter((note) => note.deletedAt == null).map(clonePlainNote);
 	const tombstones = source.notes.flatMap((note): SyncTombstone[] =>
 		typeof note.deletedAt === 'number' ? [{ id: note.id, deletedAt: note.deletedAt }] : []
 	);
@@ -706,7 +696,7 @@ export async function applyWorkspaceRestore(
 		],
 		async () => {
 			if (sessionsToPut.length > 0) await db.sessions.bulkPut(sessionsToPut.map(cloneSession));
-			if (mergedNotes.length > 0) await db.notes.bulkPut(mergedNotes.map(cloneNote));
+			if (mergedNotes.length > 0) await db.notes.bulkPut(mergedNotes.map(clonePlainNote));
 			for (const canvasId of winningCanvasIds) {
 				await db.canvasEdges.where('canvasId').equals(canvasId).delete();
 				await db.canvasElements.where('canvasId').equals(canvasId).delete();

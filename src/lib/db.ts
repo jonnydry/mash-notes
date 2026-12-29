@@ -216,6 +216,43 @@ function normalizeTitle(title: string | undefined): string {
 // NOTES CRUD — DB only. Search index updates are the UI's responsibility.
 // =============================================================================
 
+export function clonePlainNote(note: Note): Note {
+	return {
+		...note,
+		tags: [...note.tags],
+		...(note.links ? { links: [...note.links] } : {}),
+		...(note.mashedFrom ? { mashedFrom: [...note.mashedFrom] } : {}),
+		...(note.source ? { source: { ...note.source } } : {})
+	};
+}
+
+export function clonePlainNotePatch(changes: Partial<Note>): Partial<Note> {
+	const patch: Partial<Note> = { ...changes };
+	if (changes.tags !== undefined) patch.tags = [...changes.tags];
+	if (changes.links !== undefined) patch.links = [...changes.links];
+	if (changes.mashedFrom !== undefined) patch.mashedFrom = [...changes.mashedFrom];
+	if (changes.source !== undefined) patch.source = { ...changes.source };
+	return patch;
+}
+
+export function putNote(note: Note): Promise<string> {
+	return db.notes.put(clonePlainNote(note));
+}
+
+export function putNotes(notes: readonly Note[]): Promise<string> {
+	return db.notes.bulkPut(notes.map(clonePlainNote));
+}
+
+export function startNoteUpdate(
+	id: string,
+	changes: Partial<Note>,
+	opts?: { touchModified?: boolean }
+): Promise<number> {
+	const patch = clonePlainNotePatch(changes);
+	if (opts?.touchModified !== false) patch.modified = Date.now();
+	return db.notes.update(id, patch);
+}
+
 /**
  * Creates a new note. Returns the full Note object.
  */
@@ -234,7 +271,7 @@ export async function createNote(partial: {
 	scope?: Note['scope'];
 	keptAt?: number;
 }): Promise<Note> {
-	const note: Note = {
+	const note: Note = clonePlainNote({
 		id: newId(),
 		title: normalizeTitle(partial.title),
 		body: partial.body ?? '',
@@ -251,7 +288,7 @@ export async function createNote(partial: {
 		sessionId: partial.sessionId,
 		scope: partial.scope,
 		keptAt: partial.keptAt
-	};
+	});
 
 	await db.notes.add(note);
 	return note;
@@ -462,7 +499,7 @@ export async function replaceNoteSubset(
 	await db.transaction('rw', db.notes, async () => {
 		if (affectedIds.length > 0) await db.notes.bulkDelete(affectedIds);
 		if (desiredNotes.length > 0) {
-			await db.notes.bulkPut(desiredNotes.map((note) => ({ ...note })));
+			await db.notes.bulkPut(desiredNotes.map(clonePlainNote));
 		}
 	});
 }
@@ -473,7 +510,7 @@ export async function replaceNoteSubset(
 export async function updateNote(id: string, changes: Partial<Note>): Promise<Note> {
 	const existing = await db.notes.get(id);
 	if (existing?.system === 'mash-team-welcome') return existing;
-	await db.notes.update(id, { ...changes, modified: Date.now() });
+	await startNoteUpdate(id, changes);
 	const updated = await db.notes.get(id);
 	if (!updated) throw new Error(`Note not found after update: ${id}`);
 	return updated;
@@ -518,7 +555,7 @@ export function syncNoteUpdate(id: string, partial: Partial<Note>): void {
 export async function syncNoteUpdateAsync(id: string, partial: Partial<Note>): Promise<void> {
 	const existing = await db.notes.get(id);
 	if (existing?.system === 'mash-team-welcome') return;
-	await db.notes.update(id, { ...partial, modified: Date.now() });
+	await startNoteUpdate(id, partial);
 }
 
 /**

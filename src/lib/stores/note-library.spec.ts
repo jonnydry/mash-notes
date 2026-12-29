@@ -6,7 +6,8 @@ import {
 	createNote,
 	db,
 	getOrCreateFolderCanvas,
-	removeCanvasItem
+	removeCanvasItem,
+	replaceNoteSubset
 } from '#lib/db.js';
 import { createNoteLibrary } from './note-library.svelte';
 
@@ -548,5 +549,86 @@ describe('note library sticky save on hide', () => {
 		} finally {
 			db.notes.update = originalUpdate as unknown as typeof db.notes.update;
 		}
+	});
+
+	it('clones reactive Proxy-wrapped note fields on restoreConflictLocal', async () => {
+		const note = await createNote({
+			title: 'Clipped paper',
+			body: 'Original excerpt',
+			tags: ['pdf-clipping'],
+			source: { kind: 'pdf', title: 'paper.pdf', page: 4 }
+		});
+		const library = libraryForTests();
+		await library.loadNotes();
+
+		const loaded = library.notesById.get(note.id)!;
+		library.notes = [
+			new Proxy(
+				{
+					...loaded,
+					tags: new Proxy([...loaded.tags], {}),
+					source: loaded.source ? new Proxy({ ...loaded.source }, {}) : undefined
+				},
+				{}
+			)
+		];
+
+		const resolved = await library.restoreConflictLocal(note.id, 'title', 'Kept local title');
+		expect(resolved).toBe(true);
+		expect((await db.notes.get(note.id))?.title).toBe('Kept local title');
+		expect((await db.notes.get(note.id))?.source).toEqual({
+			kind: 'pdf',
+			title: 'paper.pdf',
+			page: 4
+		});
+	});
+
+	it('clones reactive Proxy-wrapped note fields on importNotesText merge and replaceNoteSubset', async () => {
+		const note = await createNote({
+			title: 'Clipped paper',
+			body: 'Original excerpt',
+			tags: ['pdf-clipping'],
+			source: { kind: 'pdf', title: 'paper.pdf', page: 4 }
+		});
+		const library = libraryForTests();
+		await library.loadNotes();
+
+		const loaded = library.notesById.get(note.id)!;
+		const proxied: typeof loaded = new Proxy(
+			{
+				...loaded,
+				tags: new Proxy([...loaded.tags], {}),
+				links: new Proxy(['Target'], {}),
+				mashedFrom: new Proxy(['src-1'], {}),
+				source: loaded.source ? new Proxy({ ...loaded.source }, {}) : undefined
+			},
+			{}
+		);
+		library.notes = [proxied];
+
+		const imported = await library.importNotesText(
+			JSON.stringify([
+				{
+					id: note.id,
+					title: 'Imported update',
+					body: 'Updated body',
+					folder: '',
+					tags: ['pdf-clipping'],
+					created: note.created,
+					modified: note.modified + 10_000,
+					pinned: 0
+				}
+			]),
+			{ silent: true }
+		);
+		expect(imported.ok).toBe(true);
+		expect((await db.notes.get(note.id))?.title).toBe('Imported update');
+
+		await expect(replaceNoteSubset([note.id], [proxied])).resolves.toBeUndefined();
+		expect((await db.notes.get(note.id))?.source).toEqual({
+			kind: 'pdf',
+			title: 'paper.pdf',
+			page: 4
+		});
 	});
 });
